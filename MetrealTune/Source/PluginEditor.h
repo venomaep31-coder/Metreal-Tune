@@ -13,6 +13,7 @@ private:
     void timerCallback() override;
     void menu();
     void presetMenu();
+    void keyMenu();
     void file(bool save);
     void click(juce::Rectangle<float> r, std::function<void()> f) { hits.push_back({ r, std::move(f) }); }
     TuneProcessor& p;

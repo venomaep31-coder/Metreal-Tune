@@ -124,7 +124,8 @@ void Canvas::paint(juce::Graphics& g) {
     const int root = (int)p.get("root"), scale = (int)p.get("scale");
     const char* scales[] { "chromatic", "major", "minor", "custom" };
     text(names[root], { 20, 660, 120, 60 }, 56, juce::Colours::white, juce::Justification::centred, true);
-    text(scales[scale], { 20, 718, 120, 18 }, 13, grey);
+    text(juce::String(scales[scale]) + "  " + juce::String::charToString(0x25BC), { 20, 718, 120, 18 }, 13, grey);
+    click({ 20, 660, 120, 78 }, [this] { keyMenu(); });
     pill(juce::String(scales[scale]).replaceSection(0, 1, juce::String(scales[scale]).substring(0, 1).toUpperCase()) + "  <>",
          { 20, 752, 120, 28 }, false, violet, [=] { choose("scale", (float)((scale + 1) % 4)); });
 
@@ -205,6 +206,20 @@ void Canvas::menu() {
     sub("Formant shift", "formant", { { -4, "-4" }, { -2, "-2" }, { 0, "0" }, { 2, "+2" }, { 4, "+4" } });
     sub("Octave", "octave", { { -1, "-1" }, { 0, "0" }, { 1, "+1" } });
     sub("Detune", "detune", { { -50, "-50 cts" }, { -25, "-25 cts" }, { 0, "0" }, { 25, "+25 cts" }, { 50, "+50 cts" } });
+    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withMousePosition());
+}
+void Canvas::keyMenu() {
+    juce::PopupMenu m;
+    const int root = (int)p.get("root"), scale = (int)p.get("scale");
+    auto choose = [this](int r, int s) { p.undo.beginNewTransaction(); if (r >= 0) p.set("root", (float)r); p.set("scale", (float)s); };
+    m.addItem("Chromatic", true, scale == 0, [choose] { choose(-1, 0); });
+    m.addSeparator();
+    for (int s = 1; s <= 2; ++s) {
+        juce::PopupMenu keys;
+        for (int i = 0; i < 12; ++i)
+            keys.addItem(juce::String(names[i]) + (s == 1 ? " Major" : " Minor"), true, scale == s && root == i, [choose, i, s] { choose(i, s); });
+        m.addSubMenu(s == 1 ? "Major" : "Minor", keys);
+    }
     m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withMousePosition());
 }
 void Canvas::presetMenu() {
