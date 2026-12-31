@@ -44,7 +44,7 @@ public:
     juce::String presetName { "No preset selected" };
 private:
     void timerCallback() override { setLatencySamples(latency.load()); }
-    int latencyFor(bool low) const { return (int)(sampleRate * (low ? 0.020 : 0.040)); }
+    int latencyFor(bool low) const { return (int)(sampleRate * (low ? 0.025 : 0.040)); }
     juce::ValueTree abState[2], slotState[4];
     PitchDetector detector;
     PitchShifter shifter;
@@ -53,5 +53,7 @@ private:
     double sampleRate = 48000, phase = 0;
     int target = -1, candidate = -1, candidateTime = 0, held = 0, frameClock = 0;
     float corr = 0;
+    std::vector<float> periodLine, semiLine;
+    size_t linePos = 0;
     bool midiHeld[128] {};
 };

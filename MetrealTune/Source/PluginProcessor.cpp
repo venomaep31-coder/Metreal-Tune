@@ -8,14 +8,14 @@ static juce::AudioProcessorValueTreeState::ParameterLayout layout() {
         l.add(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID { id, 1 }, id, items, def)); };
     auto B = [&](const juce::String& id, bool def) {
         l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { id, 1 }, id, def)); };
-    F("speed", -10, 10, -3); F("sustain", 0, 100, 0); F("amount", 0, 100, 100); F("tone", 0, 100, 0);
+    F("speed", -10, 10, 7); F("flex", 0, 100, 0); F("sustain", 0, 100, 0); F("amount", 0, 100, 100); F("tone", 0, 100, 0);
     F("tracking", 0, 100, 50); F("formant", -6, 6, 0); F("ref", 415, 466, 440); F("detune", -100, 100, 0); F("octave", -1, 1, 0);
     C("scale", { "chromatic", "major", "minor", "custom" }, 0);
     C("root", { "C","C#","D","D#","E","F","F#","G","G#","A","A#","B" }, 4);
     C("stab", { "None", "Short", "Mid", "Long" }, 1);
     C("range", { "All", "Low voice", "Mid voice", "High voice" }, 0);
     C("select", { "Note", "Major Hold", "Minor Hold" }, 0);
-    B("stabon", true); B("low", true); B("modern", true); B("preserve", true); B("bypass", false); B("midi", false);
+    B("stabon", true); B("low", false); B("modern", true); B("preserve", true); B("bypass", false); B("midi", false);
     for (int i = 0; i < 12; ++i) B("n" + juce::String(i), true);
     return l;
 }
@@ -36,7 +36,8 @@ void TuneProcessor::prepareToPlay(double sr, int) {
     latency = latencyFor(get("low") > 0.5f); shifter.reset(latency);
     setLatencySamples(latency);
     for (auto* s : { &amount, &bypass, &tone }) s->reset(sr, 0.03);
-    target = candidate = -1; corr = 0; std::fill(std::begin(midiHeld), std::end(midiHeld), false);
+    target = candidate = -1; corr = 0;
+    periodLine.assign((size_t)latencyFor(false), 0.0f); semiLine = periodLine; linePos = 0; std::fill(std::begin(midiHeld), std::end(midiHeld), false);
 }
 
 void TuneProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) {
@@ -85,23 +86,31 @@ void TuneProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
                 next = ScaleEngine::nearest(midiIn, m);
             }
             if (next != candidate) { candidate = next; candidateTime = 0; }
-            if (target < 0 || (next != target && ++candidateTime > stabSec[stab] * sampleRate)) { target = next; held = 0; }
+            const bool better = target < 0 || ! ((notes >> (target % 12)) & 1u) || anyMidi
+                || std::abs(midiIn - (float)next) + 0.2f < std::abs(midiIn - (float)target);   // no flutter between notes
+            if (target < 0 || (next != target && better && ++candidateTime > stabSec[stab] * sampleRate)) { target = next; held = 0; }
             ++held;
             if (target >= 0) wanted = (float)target - midiIn;
+            const float flex = get("flex") / 100.0f;   // only pull once the singer is near the note
+            if (flex > 0) wanted *= juce::jlimit(0.0f, 1.0f, (1.1f - flex - std::abs(wanted)) / 0.25f);
         } else { target = candidate = -1; held = 0; }
 
         // retune time: +10 = instant, -10 = 200 ms. Sustain slows it on held notes.
         const float u = (10.0f - speed) / 20.0f;
-        double tau = 0.2 * u * u;
+        double tau = 0.2 * u * u * u;
         if (held > 0.2 * sampleRate) tau = (tau + 0.02 * sustain) * (1.0 + 8.0 * sustain);
         const float a = tau > 0 ? (float)(1.0 - std::exp(-1.0 / (tau * sampleRate))) : 1.0f;
         corr += a * (wanted - corr);
 
         const float semis = voiced ? corr * amount.getNextValue() + octave : 0.0f;
-        const float ratio = std::min(2.0f, std::max(0.5f, std::pow(2.0f, semis / 12.0f)));
-        const float rate = FormantProcessor::readRate(preserve, formant, ratio);
-        float wl, wr, dl, dr;
-        shifter.process(l, r, voiced ? (float)sampleRate / f : (float)sampleRate * 0.005f, voiced, ratio, rate, modern, wl, wr, dl, dr);
+                        float wl, wr, dl, dr;
+        const size_t size = periodLine.size(), lag = (size_t)juce::jlimit(0, (int)size - 1, latency.load() - (int)(0.028 * sampleRate));
+        periodLine[linePos] = voiced ? (float)sampleRate / f : 0.0f; semiLine[linePos] = semis;
+        const size_t rd = (linePos + size - lag) % size; linePos = (linePos + 1) % size;
+        const float period = periodLine[rd];
+        const bool on = period > 0;
+        const float useRatio = on ? std::min(2.0f, std::max(0.5f, std::pow(2.0f, semiLine[rd] / 12.0f))) : 1.0f;
+        shifter.process(l, r, on ? period : (float)sampleRate * 0.005f, on, useRatio, FormantProcessor::readRate(preserve, formant, useRatio), modern, wl, wr, dl, dr);
 
         float guide = 0; const float g = tone.getNextValue();
         if (target >= 0 && voiced) {
@@ -139,7 +148,8 @@ void TuneProcessor::selectSlot(int i) {
 }
 void TuneProcessor::factory(int i) {
     static const char* names[] { "Natural", "Hard Tune", "Gentle" };
-    static constexpr float v[3][3] { { -3, 30, 100 }, { 10, 0, 100 }, { -6, 60, 60 } };
+    static constexpr float v[3][3] { { 2, 20, 100 }, { 10, 0, 100 }, { -3, 40, 85 } };
+    set("flex", i == 0 ? 20.0f : i == 2 ? 35.0f : 0.0f);
     undo.beginNewTransaction();
     set("speed", v[i][0]); set("sustain", v[i][1]); set("amount", v[i][2]); presetName = names[i];
 }

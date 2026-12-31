@@ -37,7 +37,8 @@ private:
         int best = 0;
         for (int t = lo; t <= hi; ++t)
             if (d[(size_t)t] < thresh) { while (t < hi && d[(size_t)t + 1] < d[(size_t)t]) ++t; best = t; break; }
-        if (best == 0) { freq = 0; conf = 0; return; }
+        if (best == 0) { if (++misses > 3) { freq = 0; conf = 0; } return; }
+        misses = 0;
         float a = d[(size_t)best - 1], b = d[(size_t)best], c = d[(size_t)best + 1], den = a - 2 * b + c;
         float tau = (float)best + (std::abs(den) > 1e-9f ? 0.5f * (a - c) / den : 0.0f);
         float f = (float)(rate / tau); conf = 1.0f - b;
@@ -50,6 +51,6 @@ private:
     }
     std::array<float, N> buf{}, x{};
     std::array<float, MaxTau + 2> d{};
-    double rate = 24000; int dec = 2, pos = 0, count = 0, hop = 0, agree = 0;
+    double rate = 24000; int dec = 2, pos = 0, count = 0, hop = 0, agree = 0, misses = 0;
     float coef = 0.3f, lp1 = 0, lp2 = 0, freq = 0, pending = 0, conf = 0;
 };

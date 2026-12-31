@@ -21,19 +21,22 @@ void Canvas::paint(juce::Graphics& g) {
     auto text = [&](const juce::String& s, R r, float size, Colour c, int just = juce::Justification::centred, bool bold = false) {
         g.setColour(c); g.setFont(juce::Font(juce::FontOptions(size, bold ? juce::Font::bold : juce::Font::plain))); g.drawText(s, r, just); };
     auto pill = [&](const juce::String& s, R r, bool on, Colour c, std::function<void()> f) {
-        g.setColour(on ? c : Colour(0xff25232d)); g.fillRoundedRectangle(r, r.getHeight() / 2);
+        const float rad = r.getHeight() / 2; const Colour base = on ? c : Colour(0xff2b2935);
+        g.setColour(juce::Colours::black.withAlpha(0.45f)); g.fillRoundedRectangle(r.translated(0, 3), rad);
+        g.setGradientFill({ base.brighter(0.35f), 0, r.getY(), base.darker(0.25f), 0, r.getBottom(), false }); g.fillRoundedRectangle(r, rad);
+        g.setColour(juce::Colours::white.withAlpha(0.16f)); g.drawRoundedRectangle(r.reduced(0.7f), rad, 1);
         text(s, r, 14, on ? Colour(0xff15121c) : grey, juce::Justification::centred, on); click(r, std::move(f)); };
     auto arc = [&](float cx, float cy, float rad, float from, float to, Colour c, float w) {
         juce::Path a; a.addCentredArc(cx, cy, rad, rad, 0, from, to, true);
         g.setColour(c); g.strokePath(a, juce::PathStrokeType(w)); };
     auto choose = [this](const char* id, float v) { p.undo.beginNewTransaction(); p.set(id, v); };
 
-    g.fillAll(Colour(0xff131218));
+    g.setGradientFill({ Colour(0xff211f2b), 430, 260, Colour(0xff0b0a0f), 1150, 800, true }); g.fillAll();
     juce::Path sweep; sweep.addQuadrilateral(760, 60, 1200, 60, 1200, 530, 520, 530);
     g.setColour(Colour(0xff1c1d27)); g.fillPath(sweep);
 
     // ---- top bar
-    g.setColour(Colour(0xff0e0d12)); g.fillRect(0, 0, 1200, 60);
+    g.setGradientFill({ Colour(0xff292733), 0, 0, Colour(0xff0e0d12), 0, 60, false }); g.fillRect(0, 0, 1200, 60);
     g.setGradientFill({ Colour(0xffe8e8ee), 14, 12, Colour(0xff55545e), 50, 48, false }); g.fillRect(14, 12, 36, 36);
     text("M", { 14, 12, 36, 36 }, 24, Colour(0xff15141a), juce::Justification::centred, true);
     g.setColour(grey); for (int i = 0; i < 3; ++i) g.fillRect(68.0f, 22.0f + 7.0f * (float)i, 22.0f, 2.0f);
@@ -86,11 +89,17 @@ void Canvas::paint(juce::Graphics& g) {
     // ---- gauges
     auto gauge = [&](float x, float y, float r, const char* id, const char* label, float lo, float hi, int decimals) {
         const float v = p.get(id), t = (v - lo) / (hi - lo), a0 = -2.4f, a1 = 2.4f;
-        g.setColour(Colour(0xff1a1922)); g.fillEllipse(x - r, y - r, 2 * r, 2 * r);
+        for (int i = 8; i > 0; --i) { g.setColour(juce::Colours::black.withAlpha(0.07f)); const float e = r + 14 + (float)i * 2; g.fillEllipse(x - e, y - e + 8, 2 * e, 2 * e); }
+        g.setGradientFill({ Colour(0xff4a4758), x - r, y - r, Colour(0xff0c0b10), x + r, y + r, false }); g.fillEllipse(x - r - 14, y - r - 14, 2 * r + 28, 2 * r + 28);
+        g.setGradientFill({ Colour(0xff34313f), x - r * 0.4f, y - r * 0.6f, Colour(0xff100f15), x + r * 0.7f, y + r, true }); g.fillEllipse(x - r, y - r, 2 * r, 2 * r);
+        g.setColour(juce::Colours::white.withAlpha(0.14f)); g.drawEllipse(x - r + 1, y - r + 1, 2 * r - 2, 2 * r - 2, 1.2f);
         for (int i = 0; i < 24; ++i) { const float s = a0 + (a1 - a0) * (float)i / 24.0f; arc(x, y, r + 7, s, s + 0.14f, pink.withAlpha(0.8f), 5); }
         arc(x, y, r - 6, a0, a1, lav.withAlpha(0.2f), 5);
         g.setGradientFill({ cyan, x - r, y, violet, x + r, y, false });
         juce::Path pa; pa.addCentredArc(x, y, r - 6, r - 6, 0, a0, a0 + (a1 - a0) * t, true); g.strokePath(pa, juce::PathStrokeType(5));
+        g.setColour(violet.withAlpha(0.22f)); g.strokePath(pa, juce::PathStrokeType(13));
+        const float an = a0 + (a1 - a0) * t, px = x + (r - 6) * std::sin(an), py = y - (r - 6) * std::cos(an);
+        g.setColour(juce::Colours::white); g.fillEllipse(px - 4, py - 4, 8, 8);
         text(juce::String(v, decimals), { x - r, y - r * 0.45f, 2 * r, r * 0.6f }, r * 0.46f, juce::Colours::white, juce::Justification::centred, true);
         text(label, { x - r, y + r * 0.2f, 2 * r, 20 }, 15, grey);
         click({ x - r, y - r, 2 * r, 2 * r }, [this, id] { dragId = id; dragStart = p.get(id); });
@@ -98,9 +107,11 @@ void Canvas::paint(juce::Graphics& g) {
     gauge(805, 190, 92, "speed", "Speed", -10, 10, 1);
     gauge(1070, 170, 52, "sustain", "Sustain", 0, 100, 0);
     gauge(1015, 390, 92, "amount", "Amount", 0, 100, 0);
+    gauge(725, 440, 46, "flex", "Flex", 0, 100, 0);
 
     // ---- control strip
-    g.setColour(Colour(0xff0e0d12)); g.fillRect(0, 530, 1200, 50);
+    g.setGradientFill({ Colour(0xff24222d), 0, 530, Colour(0xff0c0b10), 0, 580, false }); g.fillRect(0, 530, 1200, 50);
+    g.setColour(juce::Colours::white.withAlpha(0.09f)); g.fillRect(0, 530, 1200, 1);
     text("Select", { 70, 540, 60, 30 }, 14, grey);
     const char* sel[] { "Note", "Major Hold", "Minor Hold" };
     for (int i = 0; i < 3; ++i) pill(sel[i], { 135.0f + 108.0f * (float)i, 541, 100, 28 }, (int)p.get("select") == i, violet, [=] { choose("select", (float)i); });
@@ -145,10 +156,13 @@ void Canvas::paint(juce::Graphics& g) {
     for (int i = 0; i < 12; ++i) {
         const bool black = juce::String(names[i]).containsChar('#'), on = (mask >> i) & 1u;
         const R k(165.0f + 71.0f * (float)i, 644, 68, black ? 100.0f : 140.0f);
+        g.setColour(juce::Colours::black.withAlpha(0.6f)); g.fillRoundedRectangle(k.translated(0, 6), 7);
         Colour c = black ? Colour(on ? 0xff3b2b63 : 0xff17151d) : Colour(on ? 0xffb6a0f5 : 0xff4a4757);
         if (i == lit) c = pink;
         g.setGradientFill({ c.brighter(0.25f), k.getX(), k.getY(), c.darker(0.3f), k.getX(), k.getBottom(), false });
-        g.fillRoundedRectangle(k, 5);
+        g.fillRoundedRectangle(k, 7);
+        g.setColour(juce::Colours::white.withAlpha(0.2f)); g.fillRoundedRectangle(k.reduced(5, 4).withHeight(k.getHeight() * 0.3f), 5);
+        g.setColour(c.darker(0.7f)); g.fillRoundedRectangle(k.withTop(k.getBottom() - 6), 3);
         if (on && (i == 4 || i == 6 || i == 8)) { g.setColour(violet.withAlpha(0.35f)); g.drawRoundedRectangle(k.expanded(1), 6, 3); }
         text(names[i], k.withTrimmedTop(k.getHeight() - 28), 14, black ? lav : Colour(0xff1b1724), juce::Justification::centred, true);
         click(k, [=] {

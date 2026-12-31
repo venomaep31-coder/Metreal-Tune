@@ -28,7 +28,7 @@ public:
             double src = next;
             if (voiced) {
                 if (std::abs(next - mark) > 2 * T) mark = next;
-                while (mark + 0.5 * T < next) mark += T;
+                while (mark + 0.5 * T < next) mark = align(mark, T);
                 while (mark - 0.5 * T > next) mark -= T;
                 src = mark;
             }
@@ -44,6 +44,20 @@ public:
         ++n;
     }
 private:
+    // next pitch mark: the position about one period on whose waveform best matches the last one
+    double align(double prev, double T) const {
+        const int w = std::min((int)(T * 0.5), 400), range = std::max(1, (int)(T * 0.12));
+        const long long a = (long long)prev, b = (long long)(prev + T);
+        auto x = [&](long long j) { return (j >= 0 && j <= n) ? in[0][(size_t)(j & mask)] + in[1][(size_t)(j & mask)] : 0.0f; };
+        float best = -2.0f; int shift = 0;
+        for (int d = -range; d <= range; d += 2) {
+            float xy = 0, yy = 1.0e-9f, xx = 1.0e-9f;
+            for (int k = -w; k < w; k += 3) { const float u = x(a + k), v = x(b + d + k); xy += u * v; xx += u * u; yy += v * v; }
+            const float c = xy / std::sqrt(xx * yy);
+            if (c > best) { best = c; shift = d; }
+        }
+        return prev + T + (best > 0.5f && std::abs(shift) > 2 ? 0.5 * shift : 0.0);
+    }
     void addGrain(double centre, double src, int half, float rate, bool hq) {
         const long long c = (long long)std::floor(centre);
         const long long outNow = n - latency;
