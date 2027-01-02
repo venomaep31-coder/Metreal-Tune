@@ -1,6 +1,6 @@
 [Setup]
 AppName=Metreal Tune
-AppVersion=0.5.0
+AppVersion=0.6.0
 AppPublisher=Metreal
 DefaultDirName={autopf}\Metreal\Metreal Tune
 DisableProgramGroupPage=yes
