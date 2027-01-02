@@ -27,7 +27,8 @@ private:
     std::array<float, 12> glow{};
     juce::Point<float> mouse;
     int overlay = 0;
-    float slide = 0, phase = 0, energy = 0;
+    juce::Image plate;
+    float needle = 0, slide = 0, phase = 0, energy = 0;
     std::unique_ptr<juce::FileChooser> chooser;
     juce::String dragId; float dragStart = 0;
 };

@@ -1,16 +1,38 @@
 #include "PluginEditor.h"
 using juce::Colour; using R = juce::Rectangle<float>;
-static const Colour ink { 0xff081014 }, panel { 0xff14232a }, mint { 0xff3ee6b4 }, gold { 0xffffc46b }, coral { 0xffff6f61 }, ice { 0xffe8fbf6 }, mute { 0xff7f9aa0 };
+static const Colour ink { 0xff0b0a09 }, panel { 0xff34312d }, mint { 0xffffab3d }, gold { 0xffd9bb7e }, coral { 0xffe0472f }, ice { 0xffefe8d6 }, mute { 0xffaaa18f };
 static const char* names[] { "C","C#","D","D#","E","F","F#","G","G#","A","A#","B" };
 static void text(juce::Graphics& g, const juce::String& s, R r, float size, Colour c, bool bold = false) {
     g.setColour(c); g.setFont(juce::Font(juce::FontOptions(size, bold ? juce::Font::bold : juce::Font::plain)));
     g.drawText(s, r, juce::Justification::centred);
 }
 static void card(juce::Graphics& g, R r, float rad, Colour base) {
+    rad = rad > 40 ? rad : juce::jmin(rad, 5.0f);
     juce::Path p; p.addRoundedRectangle(r, rad);
-    juce::DropShadow(juce::Colours::black.withAlpha(0.55f), 14, { 0, 6 }).drawForPath(g, p);
-    g.setGradientFill({ base.brighter(0.18f), 0, r.getY(), base.darker(0.35f), 0, r.getBottom(), false }); g.fillPath(p);
-    g.setColour(ice.withAlpha(0.10f)); g.drawRoundedRectangle(r.reduced(0.7f), rad, 1.0f);
+    juce::DropShadow(juce::Colours::black.withAlpha(0.75f), 12, { 2, 6 }).drawForPath(g, p);
+    g.setGradientFill({ base.brighter(0.45f), 0, r.getY(), base.darker(0.6f), 0, r.getBottom(), false }); g.fillPath(p);
+    g.setGradientFill({ base.brighter(0.08f), 0, r.getY(), base.darker(0.2f), 0, r.getBottom(), false }); g.fillRoundedRectangle(r.reduced(2.5f), rad);
+}
+static void screw(juce::Graphics& g, float x, float y) {
+    g.setGradientFill({ Colour(0xffd8d5cc), x - 7, y - 7, Colour(0xff33312d), x + 7, y + 7, false }); g.fillEllipse(x - 8, y - 8, 16, 16);
+    g.setColour(ink.withAlpha(0.8f)); g.drawLine(x - 5, y - 3, x + 5, y + 3, 2.2f);
+}
+// brushed anodised faceplate with walnut cheeks, rendered once at 3x for 4K screens
+static juce::Image makePlate() {
+    juce::Image im(juce::Image::ARGB, 3600, 2400, true); juce::Graphics g(im); g.addTransform(juce::AffineTransform::scale(3.0f));
+    juce::ColourGradient metal(Colour(0xff45423d), 0, 0, Colour(0xff1b1a18), 0, 800, false); metal.addColour(0.35, Colour(0xff2b2926));
+    g.setGradientFill(metal); g.fillAll();
+    juce::Random rnd(11);
+    for (int i = 0; i < 9000; ++i) {
+        g.setColour((rnd.nextBool() ? juce::Colours::white : juce::Colours::black).withAlpha(0.025f + 0.04f * rnd.nextFloat()));
+        g.fillRect(rnd.nextFloat() * 1300 - 100, rnd.nextFloat() * 800, 20 + rnd.nextFloat() * 220, 0.5f);
+    }
+    for (float x : { 0.0f, 1191.0f }) {
+        g.setGradientFill({ Colour(0xff6b3f22), x, 0, Colour(0xff2a150a), x + 9, 0, false }); g.fillRect(x, 0.0f, 9.0f, 800.0f);
+        for (int i = 0; i < 50; ++i) { g.setColour(ink.withAlpha(0.35f)); g.fillRect(x + rnd.nextFloat() * 8, rnd.nextFloat() * 800, 0.8f, 30 + rnd.nextFloat() * 90); }
+    }
+    for (float x : { 24.0f, 1176.0f }) for (float y : { 78.0f, 778.0f }) screw(g, x, y);
+    return im;
 }
 
 TuneEditor::TuneEditor(TuneProcessor& p) : AudioProcessorEditor(p), canvas(p) {
@@ -35,10 +57,14 @@ void Canvas::paint(juce::Graphics& g) {
     auto choose = [this](const char* id, float v) { p.undo.beginNewTransaction(); p.set(id, v); };
     auto button = [&](const juce::String& s, R r, bool on, Colour c, std::function<void()> f) {
         const bool over = r.contains(mouse) && overlay == 0;
-        card(g, over ? r.translated(0, -1) : r, 9, on ? c : over ? panel.brighter(0.25f) : panel);
-        text(g, s, r, 14, on ? ink : ice, on); click(r, std::move(f)); };
+        const R q = on ? r.translated(0, 1.5f) : r;
+        card(g, q, 5, on ? Colour(0xff211f1c) : over ? panel.brighter(0.15f) : panel);
+        if (on) { g.setColour(c.withAlpha(0.3f)); g.fillEllipse(q.getX() + 3, q.getCentreY() - 7, 14, 14);
+                  g.setColour(c.brighter(0.4f)); g.fillEllipse(q.getX() + 7, q.getCentreY() - 3, 6, 6); }
+        text(g, s, q, 14, on ? c.brighter(0.5f) : ice, true); click(r, std::move(f)); };
 
-    g.setGradientFill({ Colour(0xff17303a), 600, 250, ink, 1200, 800, true }); g.fillAll();
+    if (! plate.isValid()) plate = makePlate();
+    g.drawImage(plate, R(0, 0, 1200, 800));
 
     // ---- header
     card(g, { 10, 8, 1180, 54 }, 14, panel);
@@ -54,26 +80,30 @@ void Canvas::paint(juce::Graphics& g) {
     button("Bypass", { 1100, 18, 76, 34 }, byp, coral, [=] { choose("bypass", byp ? 0.f : 1.f); });
     for (int i = 0; i < 4; ++i) button(juce::String(i + 1), { 16, 100.0f + 58.0f * (float)i, 42, 46 }, p.slot == i, gold, [this, i] { p.selectSlot(i); });
 
-    // ---- orb
-    const float cx = 360, cy = 292;
-    for (int ring = 0; ring < 3; ++ring) {
-        const float r = 128.0f + 34.0f * (float)ring + 12.0f * energy * (float)(ring + 1);
-        for (int i = 0; i < 90; ++i) {
-            const float a = (float)i / 90.0f * 6.2832f + phase * (ring == 1 ? -1.0f : 1.0f);
-            const float wave = std::sin(a * (float)(3 + ring) + phase * 5.0f) * 14.0f * energy, d = r + wave;
-            g.setColour((ring == 1 ? gold : mint).withAlpha(0.12f + 0.6f * std::abs(std::sin(a + phase * 2.0f)) / (float)(ring + 1)));
-            g.fillEllipse(cx + d * std::cos(a) - 2, cy + d * std::sin(a) - 2, 4, 4);
-        }
-    }
-    g.setGradientFill({ mint.withAlpha(0.35f + 0.4f * energy), cx, cy, mint.withAlpha(0.0f), cx + 150, cy, true }); g.fillEllipse(cx - 150, cy - 150, 300, 300);
-    card(g, { cx - 92, cy - 92, 184, 184 }, 92, panel);
-    const float in = p.inNote.load(), out = p.outNote.load();
+    // ---- analogue tuning meter and readout
+    const float cx = 360, cy = 300, in = p.inNote.load(), out = p.outNote.load();
     auto name = [](float n) { return n < 0 ? juce::String("--") : juce::String(names[((int)std::lround(n) % 12 + 12) % 12]); };
-    text(g, name(out), { cx - 80, cy - 62, 160, 90 }, 72, ice, true);
     const float cents = in < 0 ? 0.0f : (in - std::round(in)) * 100.0f;
-    text(g, juce::String((int)cents) + " cent", { cx - 80, cy + 28, 160, 22 }, 15, mute);
-    g.setColour(mute.withAlpha(0.3f)); g.fillRoundedRectangle(cx - 55, cy + 60, 110, 5, 2);
-    g.setColour(std::abs(cents) < 12 ? mint : coral); g.fillEllipse(cx - 6 + cents * 1.1f, cy + 56, 12, 12);
+    needle += 0.18f * (cents - needle);
+    card(g, { 150, 80, 420, 390 }, 5, Colour(0xff22201d));
+    const R dial(170, 100, 380, 230);
+    g.setGradientFill({ Colour(0xfffff3cf), cx, 150, Colour(0xffc9a96a), cx, 360, true }); g.fillRoundedRectangle(dial, 8);
+    for (int c = -50; c <= 50; c += 5) {
+        const float a = (float)c / 50.0f * 0.85f, r0 = c % 25 == 0 ? 152.0f : 162.0f;
+        g.setColour(std::abs(c) > 30 ? Colour(0xffa42a18) : ink);
+        g.drawLine(cx + r0 * std::sin(a), cy - r0 * std::cos(a), cx + 172 * std::sin(a), cy - 172 * std::cos(a), c % 25 == 0 ? 2.5f : 1.0f);
+        if (c % 25 == 0) text(g, juce::String(c), { cx + 136 * std::sin(a) - 20, cy - 136 * std::cos(a) - 8, 40, 16 }, 13, ink, true);
+    }
+    text(g, "CENTS", { 300, 235, 120, 20 }, 15, ink, true);
+    const float na = needle / 50.0f * 0.85f;
+    g.setColour(ink.withAlpha(0.2f)); g.drawLine(cx + 5, cy + 5, cx + 166 * std::sin(na) + 5, cy - 166 * std::cos(na) + 5, 3);
+    g.setColour(Colour(0xff7a140b)); g.drawLine(cx, cy, cx + 168 * std::sin(na), cy - 168 * std::cos(na), 2.2f);
+    card(g, { cx - 24, cy - 24, 48, 48 }, 48, panel);
+    g.setGradientFill({ juce::Colours::white.withAlpha(0.28f), 170, 100, juce::Colours::white.withAlpha(0.0f), 330, 260, false }); g.fillRoundedRectangle(dial, 8);
+    g.setColour(ink); g.fillRoundedRectangle(170, 344, 380, 108, 6);
+    g.setColour(mint.withAlpha(0.12f + 0.15f * energy)); g.fillRoundedRectangle(176, 350, 368, 96, 5);
+    text(g, name(out), { 170, 344, 380, 108 }, 76, mint.brighter(0.25f), true);
+    screw(g, 160, 460); screw(g, 560, 460);
 
     // ---- knobs
     auto knob = [&](float x, float y, float r, const juce::String& id, const juce::String& label, Colour c) {
@@ -88,11 +118,22 @@ void Canvas::paint(juce::Graphics& g) {
             g.drawLine(x + (r + 7) * std::sin(q), y - (r + 7) * std::cos(q), x + (r + (over ? 17 : 15)) * std::sin(q), y - (r + (over ? 17 : 15)) * std::cos(q), 3);
         }
         card(g, { x - r, y - r, 2 * r, 2 * r }, r, Colour(0xff2a424b));
-        const float in2 = r * 0.74f;
-        g.setGradientFill({ Colour(0xff101e24), x - in2, y - in2, Colour(0xff2d4650), x + in2, y + in2, false }); g.fillEllipse(x - in2, y - in2, 2 * in2, 2 * in2);
-        g.setColour(c); g.drawLine(x + r * 0.76f * std::sin(a), y - r * 0.76f * std::cos(a), x + r * 0.96f * std::sin(a), y - r * 0.96f * std::cos(a), 5);
-        text(g, juce::String(v, id == "speed" ? 1 : 0), { x - r, y - r * 0.3f, 2 * r, r * 0.6f }, r * 0.42f, ice, true);
-        text(g, label, { x - r - 20, y + r + 16, 2 * r + 40, 18 }, 14, mute);
+        // knurled skirt and spun-aluminium cap
+        for (int i = 0; i < 72; ++i) { const float q = (float)i * 6.2832f / 72.0f + a;
+            g.setColour((i % 2 ? ink : Colour(0xff77736a)).withAlpha(0.8f));
+            g.drawLine(x + r * 0.82f * std::sin(q), y - r * 0.82f * std::cos(q), x + r * 0.97f * std::sin(q), y - r * 0.97f * std::cos(q), 2.0f); }
+        const float cap = r * 0.76f;
+        juce::DropShadow(juce::Colours::black.withAlpha(0.6f), 8, { 2, 4 }).drawForRectangle(g, R(x - cap * 0.7f, y - cap * 0.7f, cap * 1.4f, cap * 1.4f).toNearestInt());
+        for (int i = 0; i < 120; ++i) { const float q = (float)i * 6.2832f / 120.0f;
+            const float shine = std::pow(std::abs(std::cos(q + 0.7f)), 3.0f);
+            juce::Path w; w.addPieSegment(x - cap, y - cap, 2 * cap, 2 * cap, q, q + 0.06f, 0);
+            g.setColour(Colour(0xff6d6a64).interpolatedWith(Colour(0xfff1efe8), shine)); g.fillPath(w); }
+        for (float k = cap; k > 4; k -= 3) { g.setColour(ink.withAlpha(0.07f)); g.drawEllipse(x - k, y - k, 2 * k, 2 * k, 0.7f); }
+        g.setColour(ink); g.drawLine(x + cap * 0.35f * std::sin(a), y - cap * 0.35f * std::cos(a), x + cap * 0.95f * std::sin(a), y - cap * 0.95f * std::cos(a), 4.5f);
+        const R lcd(x - 34, y + r + 20, 68, 20);
+        g.setColour(ink); g.fillRoundedRectangle(lcd, 3);
+        text(g, juce::String(v, id == "speed" ? 1 : 0), lcd, 15, mint, true);
+        text(g, label.toUpperCase(), { x - r - 30, y - r - 38, 2 * r + 60, 18 }, 13, ice, true);
         knobs.push_back({ { x - r, y - r, 2 * r, 2 * r }, id });
         click({ x - r, y - r, 2 * r, 2 * r }, [this, id] { dragId = id; dragStart = p.apvts.getRawParameterValue(id)->load(); });
     };
@@ -133,9 +174,14 @@ void Canvas::paint(juce::Graphics& g) {
         const bool on = (mask >> i) & 1u, black = juce::String(names[i]).containsChar('#');
         const float lit = glow[(size_t)i];
         const R k(165.0f + 71.0f * (float)i, 616.0f + 3.0f * lit, 68, black ? 112.0f : 158.0f);
-        const Colour base = black ? (on ? Colour(0xff1f5c52) : Colour(0xff101a1f)) : (on ? Colour(0xffbfeee0) : Colour(0xff44575d));
-        card(g, k, 9, base.interpolatedWith(gold, lit));
-        text(g, names[i], k.withTrimmedTop(k.getHeight() - 30), 15, black ? ice : ink, true);
+        const Colour base = black ? Colour(0xff1c1a18) : Colour(0xffece4cf);
+        card(g, k, 5, base.darker(on ? 0.0f : 0.35f).interpolatedWith(mint, 0.45f * lit));
+        g.setColour(ink.withAlpha(0.35f)); g.fillRect(k.getX() + 3, k.getBottom() - 10, k.getWidth() - 6, 7.0f);
+        const float lx = k.getCentreX(), ly = k.getY() + 18;
+        g.setColour(ink); g.fillEllipse(lx - 6, ly - 6, 12, 12);
+        if (on) { g.setColour(mint.withAlpha(0.35f + 0.4f * lit)); g.fillEllipse(lx - 10, ly - 10, 20, 20); }
+        g.setColour(on ? mint.brighter(0.5f * lit) : Colour(0xff4a2c12)); g.fillEllipse(lx - 4, ly - 4, 8, 8);
+        text(g, names[i], k.withTrimmedTop(k.getHeight() - 36).withTrimmedBottom(8), 15, black ? ice : ink, true);
         click(k, [=] {
             const int select = (int)p.get("select");
             p.undo.beginNewTransaction();
