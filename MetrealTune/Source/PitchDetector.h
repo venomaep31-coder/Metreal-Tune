@@ -47,10 +47,12 @@ private:
             agree = (pending > 0 && std::abs(12.0f * std::log2(f / pending)) < 1.0f) ? agree + 1 : 1;
             pending = f; if (agree < 3) return;
         }
-        freq = f; agree = 0; pending = 0;
+        agree = 0; pending = 0;
+        if (freq <= 0) h1 = h2 = f;
+        freq = std::max(std::min(f, h1), std::min(std::max(f, h1), h2)); h2 = h1; h1 = f;
     }
     std::array<float, N> buf{}, x{};
     std::array<float, MaxTau + 2> d{};
     double rate = 24000; int dec = 2, pos = 0, count = 0, hop = 0, agree = 0, misses = 0;
-    float coef = 0.3f, lp1 = 0, lp2 = 0, freq = 0, pending = 0, conf = 0;
+    float h1 = 0, h2 = 0, coef = 0.3f, lp1 = 0, lp2 = 0, freq = 0, pending = 0, conf = 0;
 };

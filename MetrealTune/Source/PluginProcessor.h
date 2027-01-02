@@ -52,7 +52,7 @@ private:
     std::atomic<int> latency { 0 };
     double sampleRate = 48000, phase = 0;
     int target = -1, candidate = -1, candidateTime = 0, held = 0, frameClock = 0;
-    float corr = 0;
+    float corr = 0, centre = 0;
     std::vector<float> periodLine, semiLine;
     size_t linePos = 0;
     bool midiHeld[128] {};

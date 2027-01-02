@@ -8,7 +8,7 @@ static juce::AudioProcessorValueTreeState::ParameterLayout layout() {
         l.add(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID { id, 1 }, id, items, def)); };
     auto B = [&](const juce::String& id, bool def) {
         l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { id, 1 }, id, def)); };
-    F("speed", -10, 10, 7); F("flex", 0, 100, 0); F("sustain", 0, 100, 0); F("amount", 0, 100, 100); F("tone", 0, 100, 0);
+    F("speed", -10, 10, 7); F("flex", 0, 100, 0); F("vibrato", 0, 150, 0); F("sustain", 0, 100, 0); F("amount", 0, 100, 100); F("tone", 0, 100, 0);
     F("tracking", 0, 100, 50); F("formant", -6, 6, 0); F("ref", 415, 466, 440); F("detune", -100, 100, 0); F("octave", -1, 1, 0);
     C("scale", { "chromatic", "major", "minor", "custom" }, 0);
     C("root", { "C","C#","D","D#","E","F","F#","G","G#","A","A#","B" }, 4);
@@ -77,7 +77,7 @@ void TuneProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
         detector.push(0.5f * (l + r), lows[range], highs[range], sens);
         const float f = detector.getFrequency();
         const bool voiced = f > 0;
-        float midiIn = -1, wanted = 0;
+        float midiIn = -1, wanted = 0, wobble = 0;
         if (voiced) {
             midiIn = 69.0f + 12.0f * std::log2(f / ref);
             int next = ScaleEngine::nearest(midiIn, notes);
@@ -90,7 +90,10 @@ void TuneProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
                 || std::abs(midiIn - (float)next) + 0.2f < std::abs(midiIn - (float)target);   // no flutter between notes
             if (target < 0 || (next != target && better && ++candidateTime > stabSec[stab] * sampleRate)) { target = next; held = 0; }
             ++held;
-            if (target >= 0) wanted = (float)target - midiIn;
+            if (held <= 1 || std::abs(midiIn - centre) > 0.9f) centre = midiIn;
+            centre += (float)(1.0 / (0.12 * sampleRate)) * (midiIn - centre);
+            wobble = midiIn - centre;
+            if (target >= 0) wanted = (float)target - centre;
             const float flex = get("flex") / 100.0f;   // only pull once the singer is near the note
             if (flex > 0) wanted *= juce::jlimit(0.0f, 1.0f, (1.1f - flex - std::abs(wanted)) / 0.25f);
         } else { target = candidate = -1; held = 0; }
@@ -102,9 +105,9 @@ void TuneProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuf
         const float a = tau > 0 ? (float)(1.0 - std::exp(-1.0 / (tau * sampleRate))) : 1.0f;
         corr += a * (wanted - corr);
 
-        const float semis = voiced ? corr * amount.getNextValue() + octave : 0.0f;
+        const float semis = voiced ? (corr + (get("vibrato") / 100.0f - 1.0f) * wobble) * amount.getNextValue() + octave : 0.0f;
                         float wl, wr, dl, dr;
-        const size_t size = periodLine.size(), lag = (size_t)juce::jlimit(0, (int)size - 1, latency.load() - (int)(0.028 * sampleRate));
+        const size_t size = periodLine.size(), lag = (size_t)juce::jlimit(0, (int)size - 1, latency.load() - (int)(0.034 * sampleRate));
         periodLine[linePos] = voiced ? (float)sampleRate / f : 0.0f; semiLine[linePos] = semis;
         const size_t rd = (linePos + size - lag) % size; linePos = (linePos + 1) % size;
         const float period = periodLine[rd];
@@ -147,11 +150,13 @@ void TuneProcessor::selectSlot(int i) {
     if (slotState[slot].isValid()) apvts.replaceState(slotState[slot].createCopy());
 }
 void TuneProcessor::factory(int i) {
-    static const char* names[] { "Natural", "Hard Tune", "Gentle" };
-    static constexpr float v[3][3] { { 2, 20, 100 }, { 10, 0, 100 }, { -3, 40, 85 } };
-    set("flex", i == 0 ? 20.0f : i == 2 ? 35.0f : 0.0f);
+    static const char* names[] { "Natural", "Hard Tune", "Gentle", "Trap Vocal", "Pop Polish", "Robot" };
+    static const char* ids[] { "speed", "sustain", "amount", "flex", "vibrato" };
+    static constexpr float v[6][5] { { 2, 20, 100, 20, 100 }, { 10, 0, 100, 0, 0 }, { -3, 40, 85, 35, 100 },
+                                     { 9, 0, 100, 0, 20 }, { 4, 25, 100, 10, 80 }, { 10, 0, 100, 0, 0 } };
     undo.beginNewTransaction();
-    set("speed", v[i][0]); set("sustain", v[i][1]); set("amount", v[i][2]); presetName = names[i];
+    for (int k = 0; k < 5; ++k) set(ids[k], v[i][k]);
+    set("formant", i == 5 ? -3.0f : 0.0f); set("stab", i == 5 ? 0.0f : 1.0f); presetName = names[i];
 }
 void TuneProcessor::getStateInformation(juce::MemoryBlock& dest) {
     juce::XmlElement x("Session");
